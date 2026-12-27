@@ -1,0 +1,22 @@
+services:
+  natfrp-lucky-manager:
+    build: .
+    image: ${NATFRP_LUCKY_IMAGE:-natfrp-lucky-manager:latest}
+    container_name: natfrp-lucky-manager
+    restart: unless-stopped
+    # 需要读取 root 所有的启动器 config.json，并通过 docker.sock 重启 natfrp 容器。
+    # 挂载 docker.sock 等同于宿主机 root 权限，请勿把管理界面暴露给不可信网络。
+    user: "0:0"
+    ports:
+      - "${NATFRP_LUCKY_BIND:-127.0.0.1}:5000:5000"
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "5000"
+      APP_DB_PATH: /data/app.db
+    volumes:
+      # SQLite 数据库
+      - ./data:/data
+      # 通过 Docker socket 执行 docker inspect / docker restart
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 启动器 config.json 所在目录（目录内的 config.json 在本服务容器中为 /config/natfrp/config.json）
+      - ${NATFRP_LAUNCHER_DIR:-/vol1/1000/docker/natfrp/launcher}:/config/natfrp

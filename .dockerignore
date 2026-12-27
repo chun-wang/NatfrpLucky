@@ -1,0 +1,46 @@
+# 版本控制与 CI 配置
+.git
+.github
+
+# Python 环境与缓存
+.venv
+venv
+env
+__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+
+# 本地敏感数据与运行产物（不要打进镜像）
+data
+instance
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.log
+.env
+.env.joint
+.env.joint.example
+lucky
+natfrp-config
+
+# 开发与测试文件
+tests
+README.md
+lucky_app_api.md
+.gitignore
+.dockerignore
+docker-compose.yml
+docker-compose.joint.yml
+.env.example
+AGENTS.md
+.DS_Store
+
+# 本地验证/模拟时生成的临时目录
+natfrp-lucky-check-*
+natfrp-lucky-sim-*

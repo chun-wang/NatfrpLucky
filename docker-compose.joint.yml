@@ -1,0 +1,57 @@
+# 联合部署：本服务 + Lucky + natfrp 启动器
+# 使用方式见 README.md 的「联合部署」一节：
+#   cp .env.joint.example .env.joint
+#   docker compose --env-file .env.joint -f docker-compose.joint.yml up -d --build
+#
+# 注意：
+# - Lucky 与 natfrp 必须使用 host 网络：natfrp 隧道固定转发到
+#   127.0.0.1:<Lucky 监听端口>，两者需要共享网络命名空间。
+# - 本服务使用 bridge 网络并通过 host.docker.internal 访问宿主机上的 Lucky。
+# - NATFRP_LAUNCHER_DIR 同时挂载给 natfrp（/run）和本服务（/config/natfrp），
+#   必须是同一个宿主机目录。
+services:
+  natfrp-lucky-manager:
+    build: .
+    image: ${NATFRP_LUCKY_IMAGE:-natfrp-lucky-manager:latest}
+    container_name: natfrp-lucky-manager
+    restart: unless-stopped
+    # 启动器同步需要读取 config.json 并通过 docker.sock 重启 natfrp 容器。
+    user: "0:0"
+    ports:
+      - "${NATFRP_LUCKY_BIND:-127.0.0.1}:5000:5000"
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "5000"
+      APP_DB_PATH: /data/app.db
+    extra_hosts:
+      # 在 Linux Docker 上让本服务可以访问 host 网络中的 Lucky：
+      # 页面里 Lucky 地址填写 http://host.docker.internal:16601
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${NATFRP_LAUNCHER_DIR:-./natfrp-config}:/config/natfrp
+    depends_on:
+      - lucky
+      - natfrp-service
+
+  lucky:
+    image: ${LUCKY_IMAGE:-gdy666/lucky:v3}
+    container_name: lucky
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ${LUCKY_CONF_DIR:-./lucky/conf}:/app/conf
+
+  natfrp-service:
+    # 官方镜像优先级：natfrp.com/launcher > natfrp/launcher > ghcr.io/natfrp/launcher
+    image: ${NATFRP_IMAGE:-natfrp.com/launcher}
+    container_name: natfrp-service
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      # 可选：启动器登录密钥。留空时可在启动器 WebUI 中登录。
+      NATFRP_TOKEN: ${NATFRP_TOKEN:-}
+    volumes:
+      - ${NATFRP_LAUNCHER_DIR:-./natfrp-config}:/run

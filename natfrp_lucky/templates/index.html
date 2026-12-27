@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Lucky × natfrp 映射管理</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="backdrop-glow" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M7 10h13m0 0-4-4m4 4-4 4M25 22H12m0 0 4-4m-4 4 4 4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Lucky <span>×</span> natfrp</h1>
+          <p>映射管理中心</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span class="runtime-pill"><i></i> 本地控制台</span>
+        <button class="btn ghost" id="refreshBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          刷新
+        </button>
+        <button class="btn primary" id="syncAllBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.66-5.66M20 12a8 8 0 0 1-13.66 5.66M20 4v6h-6M4 20v-6h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          同步全部
+        </button>
+      </div>
+    </header>
+
+    <section class="stats" aria-label="概览">
+      <div class="stat-card">
+        <span class="stat-label">映射总数</span>
+        <strong id="statTotal">0</strong>
+        <small>个域名映射</small>
+      </div>
+      <div class="stat-card accent-blue">
+        <span class="stat-label">已启用映射</span>
+        <strong id="statEnabled">0</strong>
+        <small>参与自动同步</small>
+      </div>
+      <div class="stat-card accent-cyan">
+        <span class="stat-label">Lucky 路由</span>
+        <strong id="statLucky">0</strong>
+        <small>反向代理子路由</small>
+      </div>
+      <div class="stat-card accent-violet">
+        <span class="stat-label">natfrp 隧道</span>
+        <strong id="statNatfrp">0</strong>
+        <small>平台 / 自动分组隧道</small>
+      </div>
+      <div class="stat-card" id="statErrorCard">
+        <span class="stat-label">同步异常</span>
+        <strong id="statErrors">0</strong>
+        <small>需处理的映射</small>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="功能切换">
+      <button class="tab active" data-tab="mappings" role="tab" aria-selected="true" type="button">映射管理</button>
+      <button class="tab" data-tab="settings" role="tab" aria-selected="false" type="button">服务配置</button>
+      <button class="tab" data-tab="logs" role="tab" aria-selected="false" type="button">同步日志</button>
+    </nav>
+
+    <main>
+      <section class="tab-panel active" id="tab-mappings" role="tabpanel">
+        <div class="section-head">
+          <div>
+            <h2>映射列表</h2>
+            <p>新增、修改或从平台导入映射后，可自动同步 Lucky 路由、natfrp 分组隧道与 Lucky 动态域名 CNAME；导入时会把 natfrp 当前隧道匹配到本地映射。</p>
+          </div>
+          <div class="section-actions">
+            <button class="status-summary" id="statusRefreshBtn" type="button" title="点击重新检测外部域名是否联通">
+              <span class="summary-dot unknown" id="statusSummaryDot" aria-hidden="true"></span>
+              <span id="statusSummaryText" aria-live="polite">外网状态：等待检测</span>
+            </button>
+            <button class="btn ghost" id="importMappingsBtn" type="button" title="从 Lucky 当前监听器与 natfrp 查询已有域名配置，匹配本地映射，仅写入本地">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              从平台导入
+            </button>
+            <button class="btn primary" id="addMappingBtn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              新建映射
+            </button>
+          </div>
+        </div>
+
+        <div class="inline-result import-report hidden" id="importReport" role="status"></div>
+
+        <section class="panel group-panel" id="natfrpGroupPanel">
+          <div class="group-head">
+            <div>
+              <h3>natfrp 隧道分组</h3>
+              <p id="natfrpGroupSummary">启用 natfrp 的域名去重排序后，每 3 个域名自动归为一条隧道；导入平台数据后可查看当前隧道与本地域名的匹配。</p>
+            </div>
+            <span class="group-node" id="natfrpGroupNode">未选择节点</span>
+          </div>
+          <div class="group-table-wrap" id="natfrpGroupTableWrap">
+            <table class="group-table" id="natfrpGroupTable">
+              <thead>
+                <tr><th>本地域名</th><th>所属映射</th><th>外网状态</th><th>natfrp 隧道</th><th>隧道 FRP 域名</th></tr>
+              </thead>
+              <tbody id="natfrpGroupRows"></tbody>
+            </table>
+          </div>
+          <div class="empty-state compact hidden" id="natfrpGroupEmpty">
+            <h3>暂无 natfrp 隧道分组</h3>
+            <p>可先点击「从平台导入」查看 natfrp 当前隧道，或在「服务配置」选择 natfrp 节点与 Lucky 动态域名任务后启用映射的 natfrp 开关。</p>
+          </div>
+        </section>
+
+        <div class="mapping-grid" id="mappingList"></div>
+        <div class="empty-state hidden" id="mappingEmpty">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none"><rect x="9" y="12" width="46" height="40" rx="10" stroke="currentColor" stroke-width="2.5"/><path d="M19 25h26M19 33h16M19 41h20" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+          </div>
+          <h3>还没有映射</h3>
+          <p>先到「服务配置」填写 Lucky 管理员账号与 natfrp 访问密钥，然后创建第一条映射。</p>
+          <button class="btn ghost" type="button" id="emptyGotoSettings">去配置服务</button>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-settings" role="tabpanel">
+        <div class="section-head">
+          <div>
+            <h2>服务配置</h2>
+            <p>账号密码与密钥只保存在本地 SQLite 数据库中，接口不会返回明文。可编辑配置项支持使用 &#123;&#123;变量名&#125;&#125; 引用全局变量。</p>
+          </div>
+        </div>
+
+        <article class="panel variables-panel">
+          <div class="panel-head">
+            <div class="provider-title">
+              <span class="provider-logo variables-logo">V</span>
+              <div>
+                <h3>全局变量</h3>
+                <p>定义后可在配置中通过双大括号引用，保存后自动更新解析值</p>
+              </div>
+            </div>
+            <span class="config-state" id="variablesState">未配置</span>
+          </div>
+          <form id="variablesForm" class="form-stack" autocomplete="off">
+            <div class="variable-rows" id="variableRows"></div>
+            <div class="notice">
+              <strong>使用方式</strong>
+              <p>在服务配置的可编辑文本项、映射名称、域名、内网 IP 和端口等位置输入 <code>&#123;&#123;变量名&#125;&#125;</code> 即可引用。变量名不能包含空格或花括号；变量值中还可继续引用其他变量（最多 20 层，禁止循环引用）。保存变量后会立即重新解析设置与映射，但不会自动同步到 Lucky 或 natfrp，请按需在映射页同步。</p>
+            </div>
+            <div class="form-actions">
+              <button class="btn ghost" id="addVariableBtn" type="button">+ 添加变量</button>
+              <button class="btn primary" id="saveVariablesBtn" type="submit">保存变量</button>
+            </div>
+            <div class="inline-result" id="variablesResult" hidden></div>
+          </form>
+        </article>
+
+        <div class="provider-grid">
+          <article class="panel provider-card">
+            <div class="panel-head">
+              <div class="provider-title">
+                <span class="provider-logo lucky-logo">L</span>
+                <div>
+                  <h3>Lucky</h3>
+                  <p>反向代理服务 · Web 服务规则接口</p>
+                </div>
+              </div>
+              <span class="config-state" id="luckyConfigState">未配置</span>
+            </div>
+            <form id="luckyForm" class="form-stack" autocomplete="off">
+              <label class="field">
+                <span>服务地址</span>
+                <input type="text" id="luckyBaseUrl" placeholder="http://127.0.0.1:16601" spellcheck="false">
+                <small>Lucky 管理面板地址，默认端口通常是 16601；支持 &#123;&#123;变量名&#125;&#125;。</small>
+              </label>
+              <label class="field">
+                <span>管理员账号</span>
+                <input type="text" id="luckyAccount" placeholder="Lucky 后台登录账号" spellcheck="false" autocomplete="username">
+                <small>自动完成 Lucky 3.x 挑战加密登录（旧版本回退到 /api/login），参考 lucky_app_api.md。</small>
+              </label>
+              <label class="field">
+                <span>管理员密码</span>
+                <input type="password" id="luckyPassword" placeholder="请输入 Lucky 后台登录密码" spellcheck="false" autocomplete="new-password">
+                <small id="luckyPasswordHint">仅登录时使用；留空表示保持已保存的密码。</small>
+              </label>
+              <label class="field">
+                <span>两步验证码 <em>可选</em></span>
+                <input type="text" id="luckyTwofa" placeholder="如已开启 2FA，请输入 6 位动态验证码" spellcheck="false" autocomplete="one-time-code" inputmode="numeric" maxlength="10">
+                <small id="luckyTwofaHint">仅登录时使用；未开启 2FA 可留空，已保存时留空保持原值。</small>
+              </label>
+              <label class="field">
+                <span>目标监听器 <em>可选</em></span>
+                <div class="input-with-action">
+                  <select id="luckyRuleKey">
+                    <option value="">自动选择（优先 443 / HTTPS 监听器）</option>
+                  </select>
+                  <button class="btn icon-btn" id="refreshListenersBtn" type="button" title="刷新监听器" aria-label="刷新监听器">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </div>
+                <small>需先在 Lucky 中创建好反向代理监听器；本工具只维护监听器下的子路由。</small>
+              </label>
+              <label class="field">
+                <span>优先监听端口 <em>可选</em></span>
+                <input type="text" id="luckyListenPort" inputmode="numeric" placeholder="例如 16666">
+                <small>未指定监听器时按端口匹配；natfrp 分组隧道的本地目标固定为 127.0.0.1 + 此端口；支持 &#123;&#123;变量名&#125;&#125;。</small>
+              </label>
+              <label class="field">
+                <span>动态域名任务 <em>可选</em></span>
+                <div class="input-with-action">
+                  <select id="luckyDdnsTaskKey">
+                    <option value="">未选择（Lucky 仅一个任务时自动使用）</option>
+                  </select>
+                  <button class="btn icon-btn" id="refreshDdnsTasksBtn" type="button" title="刷新动态域名任务" aria-label="刷新动态域名任务">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </div>
+                <small>用于自动维护映射域名的 CNAME 记录，指向所选 natfrp 节点域名；请先在 Lucky 的「动态域名」中创建并启用 DNS 任务。</small>
+              </label>
+              <div class="form-actions">
+                <button class="btn ghost" id="testLuckyBtn" type="button">保存并测试</button>
+                <button class="btn primary" id="saveLuckyBtn" type="submit">保存配置</button>
+                <button class="btn ghost" id="clearLuckyCredsBtn" type="button" title="清除已保存的 Lucky 账号、密码、2FA 验证码与登录状态">清除凭据</button>
+              </div>
+              <div class="inline-result" id="luckyTestResult" hidden></div>
+            </form>
+          </article>
+
+          <article class="panel provider-card">
+            <div class="panel-head">
+              <div class="provider-title">
+                <span class="provider-logo natfrp-logo">N</span>
+                <div>
+                  <h3>natfrp / SakuraFrp</h3>
+                  <p>内网穿透服务 · API v4</p>
+                </div>
+              </div>
+              <span class="config-state" id="natfrpConfigState">未配置</span>
+            </div>
+            <form id="natfrpForm" class="form-stack" autocomplete="off">
+              <label class="field">
+                <span>API 地址</span>
+                <input type="text" id="natfrpBaseUrl" placeholder="https://api.natfrp.com/v4" spellcheck="false">
+                <small>一般无需修改；支持 &#123;&#123;变量名&#125;&#125;。</small>
+              </label>
+              <label class="field">
+                <span>访问密钥</span>
+                <input type="password" id="natfrpToken" placeholder="请输入 natfrp 访问密钥" spellcheck="false" autocomplete="new-password">
+                <small id="natfrpTokenHint">在 natfrp 用户信息中获取访问密钥，留空表示保持已保存的密钥。</small>
+              </label>
+              <label class="field">
+                <span>自动隧道节点</span>
+                <div class="input-with-action">
+                  <select id="natfrpTunnelNode">
+                    <option value="">请选择节点（保存后生效）</option>
+                  </select>
+                  <button class="btn icon-btn" id="refreshNodesBtn" type="button" title="刷新节点" aria-label="刷新节点">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </div>
+                <small id="nodeHint">所有 natfrp 分组隧道都会创建/迁移到该节点；节点域名（即该隧道可用的 FRP 域名）将作为 Lucky 动态域名 CNAME 目标。配置访问密钥后加载节点列表。</small>
+              </label>
+              <label class="field">
+                <span>自动隧道类型</span>
+                <select id="natfrpTunnelType">
+                  <option value="https">HTTPS（对应 Lucky 的 TLS 监听端口）</option>
+                  <option value="http">HTTP（对应 Lucky 的非 TLS 监听端口）</option>
+                </select>
+                <small>新建/迁移分组隧道时使用该类型；应与 Lucky 监听端口是否启用 TLS 保持一致。类型修改在下次同步时生效。</small>
+              </label>
+              <div class="notice">
+                <strong>提示</strong>
+                <p>分组隧道使用上方选择的 HTTP/HTTPS 类型，本地目标固定为 127.0.0.1 + Lucky 监听端口。开启下方「natfrp 启动器服务」后，隧道变更会自动更新 config.json 并重启容器；未开启时仍需手动重启 frpc / 启动器。</p>
+              </div>
+              <div class="form-actions">
+                <button class="btn ghost" id="testNatfrpBtn" type="button">保存并测试</button>
+                <button class="btn primary" id="saveNatfrpBtn" type="submit">保存配置</button>
+              </div>
+              <div class="inline-result" id="natfrpTestResult" hidden></div>
+            </form>
+          </article>
+        </div>
+
+        <article class="panel service-panel">
+          <div class="panel-head">
+            <div class="provider-title">
+              <span class="provider-logo service-logo">S</span>
+              <div>
+                <h3>natfrp 启动器服务</h3>
+                <p>隧道变更后同步 config.json 并重启 Docker 容器</p>
+              </div>
+            </div>
+            <span class="config-state" id="natfrpServiceConfigState">未启用</span>
+          </div>
+          <form id="natfrpServiceForm" class="form-stack" autocomplete="off">
+            <label class="check-row">
+              <input type="checkbox" id="natfrpServiceEnabled">
+              <span class="check-ui" aria-hidden="true"></span>
+              <span>
+                <strong>隧道同步后自动更新并重启</strong>
+                <small>natfrp 隧道新建、删除或迁移成功后，把托管分组隧道 ID 写入 auto_start_tunnels；配置变化或隧道变更时重启容器。</small>
+              </span>
+            </label>
+            <div class="service-grid">
+              <label class="field">
+                <span>Docker 容器名</span>
+                <input type="text" id="natfrpServiceContainer" placeholder="natfrp-service" spellcheck="false">
+                <small>启动器容器的名称，以 <code>docker ps</code> 为准；官方示例为 natfrp-service。</small>
+              </label>
+              <label class="field service-config-path">
+                <span>config.json 路径 <em>本服务容器内</em></span>
+                <input type="text" id="natfrpServiceConfigPath" placeholder="/config/natfrp/config.json" spellcheck="false">
+                <small>填写挂载进本服务容器的路径。例如把启动器配置目录挂载到 /config/natfrp，这里就填 /config/natfrp/config.json。</small>
+              </label>
+            </div>
+            <div class="notice">
+              <strong>部署方式</strong>
+              <p>本服务通过挂载的 Docker socket 管理启动器容器：把宿主机的 <code>/var/run/docker.sock</code> 挂载到本服务容器同名路径，并把启动器存放 <code>config.json</code> 的<strong>整个目录</strong>挂载到 <code>/config/natfrp</code>（请勿只挂载单个文件，配置被替换后容器内可能仍是旧文件）。<code>docker-compose.yml</code> 已给出示例。本服务只维护 <code>auto_start_tunnels</code>：保留仍存在的非托管隧道启动项，移除账号中已不存在的隧道 ID，并加入本工具托管的分组隧道；配置变化或隧道变更时重启容器，同步无变化时不重启。</p>
+            </div>
+            <div class="form-actions">
+              <button class="btn ghost" id="testNatfrpServiceBtn" type="button">保存并测试</button>
+              <button class="btn primary" id="saveNatfrpServiceBtn" type="submit">保存配置</button>
+            </div>
+            <div class="inline-result" id="natfrpServiceTestResult" hidden></div>
+          </form>
+        </article>
+
+        <div class="panel tips-panel">
+          <h3>工作方式</h3>
+          <div class="tips-grid">
+            <div class="tip">
+              <span class="tip-index">01</span>
+              <p><strong>Lucky：</strong>在已启用的 Web 服务监听器下，按域名查找或创建反向代理子路由，指向 <code>http://内网IP:端口</code>。</p>
+            </div>
+            <div class="tip">
+              <span class="tip-index">02</span>
+              <p><strong>natfrp：</strong>启用 natfrp 的域名去重后按字符串排序，每 3 个域名自动创建一条隧道（HTTP/HTTPS 类型可在服务配置中选择）；隧道本地目标统一为 Lucky 监听端口，并自动维护 Lucky 动态域名 CNAME 指向该隧道的 FRP 域名（节点域名）。</p>
+            </div>
+            <div class="tip">
+              <span class="tip-index">03</span>
+              <p><strong>停用与删除：</strong>关闭映射或停用提供方后，Lucky 路由立即清理，natfrp 按剩余域名重新分组并删除多余的自动隧道；占用目标域名的外部隧道不会被擅自删除，冲突会写入日志并中止该次 pool/DDNS 更新。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-logs" role="tabpanel">
+        <div class="section-head">
+          <div>
+            <h2>同步日志</h2>
+            <p>记录每一次对 Lucky 与 natfrp 的配置变更和失败原因。</p>
+          </div>
+          <button class="btn ghost" id="refreshLogsBtn" type="button">刷新日志</button>
+        </div>
+        <div class="panel log-panel">
+          <div class="log-list" id="logList"></div>
+          <div class="empty-state compact hidden" id="logEmpty">暂无同步日志</div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Lucky × natfrp 映射管理中心</span>
+      <span>配置默认保存在 data/app.db · 请勿将本服务直接暴露到公网</span>
+    </footer>
+  </div>
+
+  <dialog class="modal" id="mappingDialog" aria-labelledby="mappingDialogTitle">
+    <form method="dialog" class="modal-card" id="mappingForm">
+      <header class="modal-head">
+        <div>
+          <h2 id="mappingDialogTitle">新建映射</h2>
+          <p>域名与内网服务，一次配置同步到两个平台。</p>
+        </div>
+        <button class="icon-btn btn ghost" type="button" id="closeMappingDialog" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+
+      <div class="modal-body">
+        <input type="hidden" id="mappingId">
+
+        <div class="form-section">
+          <h3>基础信息</h3>
+          <div class="grid-2">
+            <label class="field">
+              <span>映射名称（可选）</span>
+              <input type="text" id="mappingName" maxlength="80" placeholder="留空则使用第一个域名">
+            </label>
+            <label class="field">
+              <span>服务地址（内网 IP:端口）</span>
+              <div class="target-input">
+                <input type="text" id="mappingLocalIp" value="127.0.0.1" placeholder="192.168.4.48" required spellcheck="false">
+                <span>:</span>
+                <input type="text" id="mappingLocalPort" inputmode="numeric" placeholder="10000" required spellcheck="false">
+              </div>
+            </label>
+          </div>
+          <p class="modal-hint" id="mappingVariableHint">名称、域名、内网 IP 和端口支持使用 &#123;&#123;变量名&#125;&#125; 引用全局变量。</p>
+          <p class="modal-hint hidden" id="mappingRawTargetHint"></p>
+          <label class="field">
+            <span>我的域名</span>
+            <textarea id="mappingDomains" rows="2" placeholder="lucky.techpoetry.cn（多个域名用换行或逗号分隔）" required spellcheck="false"></textarea>
+            <small>输入「我的域名 → 服务地址」：Lucky 反向代理会创建/更新「我的域名 → 服务地址」路由；natfrp 会按域名排序每 3 个一组创建隧道并绑定域名。可填写多个，工具会自动规范化（去掉协议、端口与路径）。</small>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="mappingEnabled" checked>
+            <span class="check-ui" aria-hidden="true"></span>
+            <span>
+              <strong>启用此映射</strong>
+              <small>关闭后会清理 Lucky 路由，并按剩余域名重新分组 natfrp 隧道。</small>
+            </span>
+          </label>
+        </div>
+
+        <div class="form-section">
+          <h3>提供方</h3>
+          <div class="provider-toggle-grid">
+            <div class="provider-toggle">
+              <label class="check-row compact">
+                <input type="checkbox" id="mappingLuckyEnabled" checked>
+                <span class="check-ui" aria-hidden="true"></span>
+                <span>
+                  <strong>Lucky 反向代理</strong>
+                  <small>配置「我的域名 → 服务地址」路由。</small>
+                </span>
+              </label>
+            </div>
+            <div class="provider-toggle">
+              <label class="check-row compact">
+                <input type="checkbox" id="mappingNatfrpEnabled" checked>
+                <span class="check-ui" aria-hidden="true"></span>
+                <span>
+                  <strong>natfrp 隧道</strong>
+                  <small>加入全局域名分组，每 3 个域名自动一条隧道（类型由服务配置选择）。</small>
+                </span>
+              </label>
+            </div>
+          </div>
+          <p class="modal-hint" id="mappingNatfrpHint">新建映射默认同时启用 Lucky 与 natfrp。natfrp 隧道由全局按本地域名排序每 3 个自动分组，本地目标为 Lucky 监听端口；节点、隧道类型与 Lucky 动态域名任务在「服务配置」中选择。启用 natfrp 的映射域名不支持泛域名。</p>
+        </div>
+      </div>
+
+      <footer class="modal-foot">
+        <span class="modal-hint">保存后将立即调用平台接口同步，失败详情会显示在日志中。</span>
+        <div class="form-actions">
+          <button class="btn ghost" type="button" id="cancelMappingBtn">取消</button>
+          <button class="btn primary" type="submit" id="saveMappingBtn">保存并同步</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
